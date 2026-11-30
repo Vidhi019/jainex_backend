@@ -6,7 +6,8 @@
     "dev": "nodemon server.js",
     "start": "node server.js",
     "test": "node --test",
-    "seed:admin": "node scripts/seedAdmin.js"
+    "seed:admin": "node scripts/seedAdmin.js",
+    "migrate:employee-fields": "node scripts/removeEmployeeFields.js"
   },
   "keywords": [],
   "author": "",

@@ -14,15 +14,15 @@ router.get('/admin', authorize('ADMIN'), async (_req, res) => {
   const now = new Date();
   const today = startOfDay(now);
   const [employees, todayRecords, approvedLeaves, pendingLeaves, settings] = await Promise.all([
-    User.find({ role: 'EMPLOYEE', isActive: true }).select('_id name employeeId department').lean(),
-    Attendance.find({ attendanceDate: today }).populate('workerId', 'name employeeId department'),
+    User.find({ role: 'EMPLOYEE', isActive: true, deletedAt: null }).select('_id name mobile').lean(),
+    Attendance.find({ attendanceDate: today }).populate('workerId', 'name mobile'),
     LeaveRequest.find({
       status: 'Approved',
       startDate: { $lte: now },
       endDate: { $gte: today },
     }).select('workerId').lean(),
     LeaveRequest.find({ status: 'Pending' })
-      .populate('workerId', 'name employeeId department')
+      .populate('workerId', 'name mobile')
       .sort({ createdAt: -1 })
       .limit(5),
     Settings.findOne(),

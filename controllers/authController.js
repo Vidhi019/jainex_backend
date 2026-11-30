@@ -36,7 +36,7 @@ async function login(req, res) {
 
   const token = signToken(user);
   setAuthCookie(res, token);
-  res.json({ user: { id: user._id, name: user.name, employeeId: user.employeeId, role: user.role, mustChangePassword: user.mustChangePassword } });
+  res.json({ user: { id: user._id, name: user.name, role: user.role, mustChangePassword: user.mustChangePassword } });
 }
 
 function logout(_req, res) {

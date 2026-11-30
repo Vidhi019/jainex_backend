@@ -63,8 +63,7 @@ async function checkIn(req, res) {
     const location = buildLocationDetails(req.body);
     const html = buildAttendanceEmail({
       title: 'Employee Check-in',
-      employee: { name: escapeHtml(req.user.name), employeeId: escapeHtml(req.user.employeeId) },
-      department: escapeHtml(req.user.department || ''),
+      employee: { name: escapeHtml(req.user.name) },
       dateTime: escapeHtml(dateTime),
       location,
       selfieUrl,
@@ -108,8 +107,7 @@ async function checkOut(req, res) {
     const location = buildLocationDetails(req.body);
     const html = buildAttendanceEmail({
       title: 'Employee Check-out',
-      employee: { name: escapeHtml(req.user.name), employeeId: escapeHtml(req.user.employeeId) },
-      department: escapeHtml(req.user.department || ''),
+      employee: { name: escapeHtml(req.user.name) },
       dateTime: `${escapeHtml(dateTime)}<br><strong>Check-in:</strong> ${escapeHtml(formatEmailDateTime(attendance.checkIn.time, timeZone))}`,
       location,
       selfieUrl,
@@ -138,33 +136,39 @@ async function myAttendance(req, res) {
 async function allAttendance(req, res) {
   const page = Math.max(Number(req.query.page) || 1, 1); const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100); const filter = {};
   if (req.query.status) filter.status = req.query.status;
-  if (req.query.employeeId) { const employee = await User.findOne({ employeeId: req.query.employeeId }); if (employee) filter.workerId = employee._id; else return res.json({ records: [], pagination: { page, limit, total: 0, pages: 0 } }); }
+  if (req.query.mobile) { const employee = await User.findOne({ mobile: req.query.mobile, role: 'EMPLOYEE' }); if (employee) filter.workerId = employee._id; else return res.json({ records: [], pagination: { page, limit, total: 0, pages: 0 } }); }
   if (req.query.startDate || req.query.endDate) filter.attendanceDate = { ...(req.query.startDate ? { $gte: new Date(req.query.startDate) } : {}), ...(req.query.endDate ? { $lte: new Date(req.query.endDate) } : {}) };
-  const [records, total] = await Promise.all([Attendance.find(filter).populate('workerId', 'name employeeId department designation').sort({ attendanceDate: -1 }).skip((page - 1) * limit).limit(limit), Attendance.countDocuments(filter)]);
+  const [records, total] = await Promise.all([Attendance.find(filter).populate('workerId', 'name mobile designation').sort({ attendanceDate: -1 }).skip((page - 1) * limit).limit(limit), Attendance.countDocuments(filter)]);
   res.json({ records, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
 }
 
 async function getAttendance(req, res) {
-  const attendance = await Attendance.findById(req.params.id).populate('workerId', 'name employeeId department designation');
+  const attendance = await Attendance.findById(req.params.id).populate('workerId', 'name mobile designation');
   if (!attendance) return res.status(404).json({ message: 'Attendance record not found' });
   if (req.user.role !== 'ADMIN' && String(attendance.workerId._id) !== String(req.user._id)) return res.status(403).json({ message: 'Forbidden' });
   res.json({ attendance });
 }
 
-async function reports(req, res) { const records = await Attendance.find().populate('workerId', 'name employeeId department'); res.json({ records }); }
+async function reports(req, res) { const records = await Attendance.find().populate('workerId', 'name mobile designation'); res.json({ records }); }
 
 async function exportExcel(req, res) {
   const filter = {}; if (req.query.startDate) filter.attendanceDate = { $gte: new Date(req.query.startDate) }; if (req.query.endDate) filter.attendanceDate = { ...filter.attendanceDate, $lte: new Date(req.query.endDate) }; if (req.query.status) filter.status = req.query.status;
-  if (req.query.employeeId) { const employee = await User.findOne({ employeeId: req.query.employeeId }); if (employee) filter.workerId = employee._id; }
-  if (req.query.department) { const workers = await User.find({ department: req.query.department }).select('_id'); filter.workerId = { $in: workers.map((u) => u._id) }; }
-  const records = await Attendance.find(filter).populate('workerId', 'name employeeId department designation');
+  if (req.query.search) {
+    const search = String(req.query.search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const workers = await User.find({
+      role: 'EMPLOYEE',
+      $or: [{ name: new RegExp(search, 'i') }, { mobile: new RegExp(search, 'i') }],
+    }).select('_id');
+    filter.workerId = { $in: workers.map((worker) => worker._id) };
+  }
+  const records = await Attendance.find(filter).populate('workerId', 'name mobile designation');
   const workbook = new ExcelJS.Workbook(); const sheet = workbook.addWorksheet('DAILY ATTENDANCE');
-  sheet.columns = [{ header: 'Sr. No.' }, { header: 'Employee ID.' }, { header: 'Employee Name' }, { header: 'Department' }, { header: 'Designation' }, { header: 'Date' }, { header: 'Check-in Time' }, { header: 'Check-out Time' }, { header: 'Total Working Hours' }, { header: 'Attendance Status' }];
+  sheet.columns = [{ header: 'Sr. No.' }, { header: 'Employee Name' }, { header: 'Mobile' }, { header: 'Designation' }, { header: 'Date' }, { header: 'Check-in Time' }, { header: 'Check-out Time' }, { header: 'Total Working Hours' }, { header: 'Attendance Status' }];
   records.forEach((record, i) => {
     const status = isAttendanceIncomplete(record) ? `${record.status} (INCOMPLETE)` : record.status;
-    sheet.addRow([i + 1, record.workerId?.employeeId, record.workerId?.name, record.workerId?.department, record.workerId?.designation, record.attendanceDate, record.checkIn?.time, record.checkOut?.time, formatMinutes(record.totalWorkingMinutes), status]);
+    sheet.addRow([i + 1, record.workerId?.name, record.workerId?.mobile, record.workerId?.designation, record.attendanceDate, record.checkIn?.time, record.checkOut?.time, formatMinutes(record.totalWorkingMinutes), status]);
   });
-  sheet.getRow(1).font = { bold: true }; sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2563EB' } }; sheet.autoFilter = { from: 'A1', to: 'J1' }; sheet.views = [{ state: 'frozen', ySplit: 1 }]; sheet.columns.forEach((col) => { col.width = 20; });
+  sheet.getRow(1).font = { bold: true }; sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2563EB' } }; sheet.autoFilter = { from: 'A1', to: 'I1' }; sheet.views = [{ state: 'frozen', ySplit: 1 }]; sheet.columns.forEach((col) => { col.width = 20; });
 
   const employeeMap = new Map();
   records.forEach((record) => {
@@ -180,8 +184,8 @@ async function exportExcel(req, res) {
     employeeMap.set(id, summary);
   });
   const summarySheet = workbook.addWorksheet('EMPLOYEE SUMMARY');
-  summarySheet.columns = [{ header: 'Employee ID' }, { header: 'Employee Name' }, { header: 'Department' }, { header: 'Total Working Days' }, { header: 'Present Days' }, { header: 'Absent Days' }, { header: 'Leave Days' }, { header: 'Late Days' }, { header: 'Incomplete Days' }, { header: 'Total Working Hours' }, { header: 'Average Working Hours' }];
-  employeeMap.forEach((item) => summarySheet.addRow([item.employee?.employeeId, item.employee?.name, item.employee?.department, item.workingDays, item.present, item.absent, item.leave, item.late, item.incomplete, formatMinutes(item.minutes), formatMinutes(item.present ? Math.round(item.minutes / item.present) : 0)]));
+  summarySheet.columns = [{ header: 'Employee Name' }, { header: 'Mobile' }, { header: 'Total Working Days' }, { header: 'Present Days' }, { header: 'Absent Days' }, { header: 'Leave Days' }, { header: 'Late Days' }, { header: 'Incomplete Days' }, { header: 'Total Working Hours' }, { header: 'Average Working Hours' }];
+  employeeMap.forEach((item) => summarySheet.addRow([item.employee?.name, item.employee?.mobile, item.workingDays, item.present, item.absent, item.leave, item.late, item.incomplete, formatMinutes(item.minutes), formatMinutes(item.present ? Math.round(item.minutes / item.present) : 0)]));
   summarySheet.getRow(1).font = { bold: true }; summarySheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2563EB' } }; summarySheet.views = [{ state: 'frozen', ySplit: 1 }]; summarySheet.columns.forEach((col) => { col.width = 21; });
 
   const dailySheet = workbook.addWorksheet('DAILY SUMMARY');

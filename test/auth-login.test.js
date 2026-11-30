@@ -15,7 +15,6 @@ test('employee login looks up an active employee by mobile and verifies their PI
   const employee = {
     _id: 'employee-id',
     name: 'Test Employee',
-    employeeId: 'EMP001',
     role: 'EMPLOYEE',
     mustChangePassword: false,
     pin: 'hashed-pin',

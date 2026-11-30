@@ -15,9 +15,14 @@ async function createAccount(req, res, role) {
   }
 
   const credential = role === 'EMPLOYEE' ? temporaryPin() : temporaryPassword();
+  const accountData = role === 'EMPLOYEE'
+    ? Object.fromEntries(['name', 'mobile', 'designation', 'joiningDate', 'address', 'profileImageUrl']
+      .filter((key) => req.body[key] !== undefined)
+      .map((key) => [key, req.body[key]]))
+    : req.body;
   const user = await User.create({
-    ...req.body,
-    department: req.body.department || (role === 'ADMIN' ? 'Administration' : undefined),
+    ...accountData,
+    ...(role === 'ADMIN' ? { department: req.body.department || 'Administration' } : {}),
     ...(role === 'EMPLOYEE' ? { pin: credential } : { password: credential }),
     role,
     mustChangePassword: role === 'ADMIN',
@@ -40,10 +45,12 @@ async function listEmployees(req, res) {
   const page = Math.max(Number(req.query.page) || 1, 1);
   const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
   const filter = { role: 'EMPLOYEE', deletedAt: null };
-  if (req.query.department) filter.department = req.query.department;
   if (req.query.status) filter.isActive = req.query.status === 'active';
-  if (req.query.search) filter.$or = [{ name: new RegExp(req.query.search, 'i') }, { employeeId: new RegExp(req.query.search, 'i') }, { email: new RegExp(req.query.search, 'i') }];
-  const [employees, total] = await Promise.all([User.find(filter).select('-password').sort({ name: 1 }).skip((page - 1) * limit).limit(limit), User.countDocuments(filter)]);
+  if (req.query.search) {
+    const search = String(req.query.search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    filter.$or = [{ name: new RegExp(search, 'i') }, { mobile: new RegExp(search, 'i') }];
+  }
+  const [employees, total] = await Promise.all([User.find(filter).select('-password -pin').sort({ name: 1 }).skip((page - 1) * limit).limit(limit), User.countDocuments(filter)]);
   res.json({ employees, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
 }
 
@@ -56,7 +63,7 @@ async function getEmployee(req, res) {
 async function updateEmployee(req, res) {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ message: 'Validation failed', errors: errors.array() });
-  const allowed = ['name', 'employeeId', 'email', 'mobile', 'department', 'designation', 'joiningDate', 'address', 'profileImageUrl', 'isActive'];
+  const allowed = ['name', 'mobile', 'designation', 'joiningDate', 'address', 'profileImageUrl', 'isActive'];
   const updates = Object.fromEntries(Object.entries(req.body).filter(([key]) => allowed.includes(key)));
   if (typeof updates.mobile === 'string') {
     updates.mobile = updates.mobile.trim();

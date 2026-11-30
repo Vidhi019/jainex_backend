@@ -67,7 +67,7 @@ function buildAttendanceEmail({ title, employee, dateTime, department, location,
   const safeSelfieUrl = escapeAttribute(selfieUrl);
   const safeSelfieCid = escapeAttribute(selfieCid);
   const rows = [
-    ['Employee', `${employee.name} (${employee.employeeId})`],
+    ['Employee', employee.employeeId ? `${employee.name} (${employee.employeeId})` : employee.name],
     ...(department ? [['Department', department]] : []),
     ['Date and time', dateTime],
     ...(total ? [['Total working time', total]] : []),

@@ -34,15 +34,15 @@ test('includes coordinates, GPS accuracy, and a Google Maps place link', () => {
 test('builds a readable attendance notification email', () => {
   const html = buildAttendanceEmail({
     title: 'Employee Check-in',
-    employee: { name: 'Worker Name', employeeId: 'EMP-01' },
-    department: 'Operations',
+    employee: { name: 'Worker Name' },
     dateTime: 'Wednesday, 25 November 2026, 02:30 pm IST',
     location: '<p>GPS location</p>',
     selfieUrl: 'https://example.com/selfie.jpg',
     selfieCid: 'attendance-selfie',
   });
   assert.match(html, /Employee Check-in/);
-  assert.match(html, /Worker Name \(EMP-01\)/);
+  assert.match(html, /Worker Name/);
+  assert.doesNotMatch(html, /undefined|EMP-01|Operations/);
   assert.match(html, /02:30 pm IST/);
   assert.match(html, /GPS location/);
   assert.match(html, /src="cid:attendance-selfie"/);

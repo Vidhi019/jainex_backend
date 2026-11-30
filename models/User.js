@@ -3,10 +3,10 @@ const bcrypt = require('bcryptjs');
 
 const userSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
-  employeeId: { type: String, required: true, unique: true, trim: true, uppercase: true },
-  email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  employeeId: { type: String, required: function () { return this.role === 'ADMIN'; }, trim: true, uppercase: true },
+  email: { type: String, required: function () { return this.role === 'ADMIN'; }, lowercase: true, trim: true },
   mobile: { type: String, trim: true, required: function () { return this.isNew && this.role === 'EMPLOYEE'; } },
-  department: { type: String, required: true, trim: true },
+  department: { type: String, required: function () { return this.role === 'ADMIN'; }, trim: true },
   designation: { type: String, trim: true },
   joiningDate: { type: Date, required: true, default: Date.now },
   address: { type: String, trim: true },
@@ -20,6 +20,17 @@ const userSchema = new mongoose.Schema({
   deletedAt: { type: Date, default: null },
   mustChangePassword: { type: Boolean, default: false },
 }, { timestamps: true });
+
+userSchema.index({ employeeId: 1 }, {
+  unique: true,
+  partialFilterExpression: { role: 'ADMIN' },
+  name: 'admin_employee_id_unique',
+});
+userSchema.index({ email: 1 }, {
+  unique: true,
+  partialFilterExpression: { role: 'ADMIN' },
+  name: 'admin_email_unique',
+});
 
 userSchema.pre('save', async function () {
   if (this.isModified('password') && this.password) this.password = await bcrypt.hash(this.password, 12);

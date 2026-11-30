@@ -15,18 +15,18 @@ test('marks missing checkout as incomplete', () => {
   assert.equal(formatMinutes(undefined), 'Incomplete Attendance');
 });
 
-test('employee accounts require a mobile number and PIN without a password', async () => {
+test('employee accounts require a mobile number and PIN but not an employee ID, email, department, or password', async () => {
   const employee = new User({
     name: 'Test Employee',
-    employeeId: 'EMP001',
-    email: 'employee@example.com',
     mobile: '9876543210',
-    department: 'Operations',
     role: 'EMPLOYEE',
     pin: '0042',
   });
 
   await assert.doesNotReject(employee.validate());
+  assert.equal(employee.employeeId, undefined);
+  assert.equal(employee.email, undefined);
+  assert.equal(employee.department, undefined);
 });
 
 test('administrator accounts continue to require a password without an employee PIN', async () => {
@@ -45,10 +45,7 @@ test('administrator accounts continue to require a password without an employee 
 test('new employees cannot be created without a PIN', async () => {
   const employee = new User({
     name: 'Test Employee',
-    employeeId: 'EMP002',
-    email: 'employee2@example.com',
     mobile: '9876543211',
-    department: 'Operations',
     role: 'EMPLOYEE',
   });
 
