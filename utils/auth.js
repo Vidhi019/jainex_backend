@@ -5,11 +5,11 @@ function signToken(user) {
 }
 
 function setAuthCookie(res, token) {
-  const secure = process.env.COOKIE_SECURE === 'true';
+  const secure = process.env.NODE_ENV === 'production' || process.env.COOKIE_SECURE === 'true';
   res.cookie('access_token', token, {
     httpOnly: true,
     secure,
-    sameSite: process.env.COOKIE_SAMESITE || 'lax',
+    sameSite: secure ? 'none' : 'lax',
     maxAge: 8 * 60 * 60 * 1000,
   });
 }
