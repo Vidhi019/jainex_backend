@@ -23,5 +23,6 @@ router.put('/:id', [
 ], c.updateEmployee);
 router.patch('/:id/status', [body('isActive').isBoolean()], c.setStatus);
 router.post('/:id/reset-pin', c.resetPin);
+router.delete('/:id', c.deleteEmployee);
 
 module.exports = router;

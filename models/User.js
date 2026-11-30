@@ -17,6 +17,7 @@ const userSchema = new mongoose.Schema({
   passwordResetExpiresAt: { type: Date, select: false },
   role: { type: String, enum: ['ADMIN', 'EMPLOYEE'], default: 'EMPLOYEE' },
   isActive: { type: Boolean, default: true },
+  deletedAt: { type: Date, default: null },
   mustChangePassword: { type: Boolean, default: false },
 }, { timestamps: true });
 

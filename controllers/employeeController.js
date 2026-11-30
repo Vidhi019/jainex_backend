@@ -39,7 +39,7 @@ async function createAdmin(req, res) { return createAccount(req, res, 'ADMIN'); 
 async function listEmployees(req, res) {
   const page = Math.max(Number(req.query.page) || 1, 1);
   const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
-  const filter = { role: 'EMPLOYEE' };
+  const filter = { role: 'EMPLOYEE', deletedAt: null };
   if (req.query.department) filter.department = req.query.department;
   if (req.query.status) filter.isActive = req.query.status === 'active';
   if (req.query.search) filter.$or = [{ name: new RegExp(req.query.search, 'i') }, { employeeId: new RegExp(req.query.search, 'i') }, { email: new RegExp(req.query.search, 'i') }];
@@ -48,7 +48,7 @@ async function listEmployees(req, res) {
 }
 
 async function getEmployee(req, res) {
-  const employee = await User.findOne({ _id: req.params.id, role: 'EMPLOYEE' }).select('-password');
+  const employee = await User.findOne({ _id: req.params.id, role: 'EMPLOYEE', deletedAt: null }).select('-password -pin');
   if (!employee) return res.status(404).json({ message: 'Employee not found' });
   res.json({ employee });
 }
@@ -70,14 +70,14 @@ async function updateEmployee(req, res) {
       if (existingEmployee) return res.status(409).json({ message: 'An employee account with this mobile number already exists' });
     }
   }
-  const employee = await User.findOneAndUpdate({ _id: req.params.id, role: 'EMPLOYEE' }, updates, { new: true, runValidators: true }).select('-password');
+  const employee = await User.findOneAndUpdate({ _id: req.params.id, role: 'EMPLOYEE', deletedAt: null }, updates, { new: true, runValidators: true }).select('-password -pin');
   if (!employee) return res.status(404).json({ message: 'Employee not found' });
   await AuditLog.create({ actorId: req.user._id, action: 'EMPLOYEE_UPDATED', entityType: 'USER', entityId: employee._id, details: updates, ipAddress: req.ip });
   res.json({ employee });
 }
 
 async function setStatus(req, res) {
-  const employee = await User.findOneAndUpdate({ _id: req.params.id, role: 'EMPLOYEE' }, { isActive: req.body.isActive }, { new: true, runValidators: true }).select('-password');
+  const employee = await User.findOneAndUpdate({ _id: req.params.id, role: 'EMPLOYEE', deletedAt: null }, { isActive: req.body.isActive }, { new: true, runValidators: true }).select('-password -pin');
   if (!employee) return res.status(404).json({ message: 'Employee not found' });
   await AuditLog.create({ actorId: req.user._id, action: req.body.isActive ? 'EMPLOYEE_ACTIVATED' : 'EMPLOYEE_DEACTIVATED', entityType: 'USER', entityId: employee._id, ipAddress: req.ip });
   res.json({ employee });
@@ -85,7 +85,7 @@ async function setStatus(req, res) {
 
 async function resetPin(req, res) {
   const pin = temporaryPin();
-  const employee = await User.findOne({ _id: req.params.id, role: 'EMPLOYEE' }).select('+pin');
+  const employee = await User.findOne({ _id: req.params.id, role: 'EMPLOYEE', deletedAt: null }).select('+pin');
   if (!employee) return res.status(404).json({ message: 'Employee not found' });
   employee.pin = pin;
   await employee.save();
@@ -93,4 +93,22 @@ async function resetPin(req, res) {
   res.json({ temporaryPin: pin });
 }
 
-module.exports = { createEmployee, createAdmin, listEmployees, getEmployee, updateEmployee, setStatus, resetPin };
+async function deleteEmployee(req, res) {
+  const employee = await User.findOneAndUpdate(
+    { _id: req.params.id, role: 'EMPLOYEE', deletedAt: null },
+    { isActive: false, deletedAt: new Date() },
+    { new: true, runValidators: true },
+  ).select('-password -pin');
+  if (!employee) return res.status(404).json({ message: 'Employee not found' });
+
+  await AuditLog.create({
+    actorId: req.user._id,
+    action: 'EMPLOYEE_DELETED',
+    entityType: 'USER',
+    entityId: employee._id,
+    ipAddress: req.ip,
+  });
+  res.json({ message: 'Employee deleted successfully' });
+}
+
+module.exports = { createEmployee, createAdmin, listEmployees, getEmployee, updateEmployee, setStatus, resetPin, deleteEmployee };
