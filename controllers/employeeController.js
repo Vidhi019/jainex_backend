@@ -4,21 +4,33 @@ const User = require('../models/User');
 const AuditLog = require('../models/AuditLog');
 
 function temporaryPassword() { return `Jainex-${crypto.randomBytes(8).toString('base64url')}!`; }
+function temporaryPin() { return String(crypto.randomInt(0, 10000)).padStart(4, '0'); }
 
 async function createAccount(req, res, role) {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ message: 'Validation failed', errors: errors.array() });
-  const password = temporaryPassword();
+  if (role === 'EMPLOYEE') {
+    const existingEmployee = await User.findOne({ mobile: req.body.mobile.trim(), role: 'EMPLOYEE' }).select('_id');
+    if (existingEmployee) return res.status(409).json({ message: 'An employee account with this mobile number already exists' });
+  }
+
+  const credential = role === 'EMPLOYEE' ? temporaryPin() : temporaryPassword();
   const user = await User.create({
     ...req.body,
     department: req.body.department || (role === 'ADMIN' ? 'Administration' : undefined),
-    password,
+    ...(role === 'EMPLOYEE' ? { pin: credential } : { password: credential }),
     role,
-    mustChangePassword: true,
+    mustChangePassword: role === 'ADMIN',
     isActive: true,
   });
   await AuditLog.create({ actorId: req.user._id, action: `${role}_CREATED`, entityType: 'USER', entityId: user._id, ipAddress: req.ip });
-  res.status(201).json({ user: { ...user.toObject(), password: undefined }, temporaryPassword: password });
+  const userData = user.toObject();
+  delete userData.password;
+  delete userData.pin;
+  res.status(201).json({
+    user: userData,
+    ...(role === 'EMPLOYEE' ? { temporaryPin: credential } : { temporaryPassword: credential }),
+  });
 }
 
 async function createEmployee(req, res) { return createAccount(req, res, 'EMPLOYEE'); }
@@ -46,6 +58,18 @@ async function updateEmployee(req, res) {
   if (!errors.isEmpty()) return res.status(400).json({ message: 'Validation failed', errors: errors.array() });
   const allowed = ['name', 'employeeId', 'email', 'mobile', 'department', 'designation', 'joiningDate', 'address', 'profileImageUrl', 'isActive'];
   const updates = Object.fromEntries(Object.entries(req.body).filter(([key]) => allowed.includes(key)));
+  if (typeof updates.mobile === 'string') {
+    updates.mobile = updates.mobile.trim();
+    if (!updates.mobile) delete updates.mobile;
+    else {
+      const existingEmployee = await User.findOne({
+        _id: { $ne: req.params.id },
+        mobile: updates.mobile,
+        role: 'EMPLOYEE',
+      }).select('_id');
+      if (existingEmployee) return res.status(409).json({ message: 'An employee account with this mobile number already exists' });
+    }
+  }
   const employee = await User.findOneAndUpdate({ _id: req.params.id, role: 'EMPLOYEE' }, updates, { new: true, runValidators: true }).select('-password');
   if (!employee) return res.status(404).json({ message: 'Employee not found' });
   await AuditLog.create({ actorId: req.user._id, action: 'EMPLOYEE_UPDATED', entityType: 'USER', entityId: employee._id, details: updates, ipAddress: req.ip });
@@ -59,13 +83,14 @@ async function setStatus(req, res) {
   res.json({ employee });
 }
 
-async function resetPassword(req, res) {
-  const password = temporaryPassword();
-  const employee = await User.findOne({ _id: req.params.id, role: 'EMPLOYEE' }).select('+password');
+async function resetPin(req, res) {
+  const pin = temporaryPin();
+  const employee = await User.findOne({ _id: req.params.id, role: 'EMPLOYEE' }).select('+pin');
   if (!employee) return res.status(404).json({ message: 'Employee not found' });
-  employee.password = password; employee.mustChangePassword = true; await employee.save();
-  await AuditLog.create({ actorId: req.user._id, action: 'EMPLOYEE_PASSWORD_RESET', entityType: 'USER', entityId: employee._id, ipAddress: req.ip });
-  res.json({ temporaryPassword: password });
+  employee.pin = pin;
+  await employee.save();
+  await AuditLog.create({ actorId: req.user._id, action: 'EMPLOYEE_PIN_RESET', entityType: 'USER', entityId: employee._id, ipAddress: req.ip });
+  res.json({ temporaryPin: pin });
 }
 
-module.exports = { createEmployee, createAdmin, listEmployees, getEmployee, updateEmployee, setStatus, resetPassword };
+module.exports = { createEmployee, createAdmin, listEmployees, getEmployee, updateEmployee, setStatus, resetPin };

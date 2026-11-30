@@ -5,13 +5,14 @@ const userSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true },
   employeeId: { type: String, required: true, unique: true, trim: true, uppercase: true },
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-  mobile: { type: String, trim: true },
+  mobile: { type: String, trim: true, required: function () { return this.isNew && this.role === 'EMPLOYEE'; } },
   department: { type: String, required: true, trim: true },
   designation: { type: String, trim: true },
   joiningDate: { type: Date, required: true, default: Date.now },
   address: { type: String, trim: true },
   profileImageUrl: { type: String, default: '' },
-  password: { type: String, required: true, select: false },
+  password: { type: String, required: function () { return this.role === 'ADMIN'; }, select: false },
+  pin: { type: String, required: function () { return this.isNew && this.role === 'EMPLOYEE'; }, select: false },
   passwordResetTokenHash: { type: String, select: false },
   passwordResetExpiresAt: { type: Date, select: false },
   role: { type: String, enum: ['ADMIN', 'EMPLOYEE'], default: 'EMPLOYEE' },
@@ -20,12 +21,16 @@ const userSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 userSchema.pre('save', async function () {
-  if (!this.isModified('password')) return;
-  this.password = await bcrypt.hash(this.password, 12);
+  if (this.isModified('password') && this.password) this.password = await bcrypt.hash(this.password, 12);
+  if (this.isModified('pin') && this.pin) this.pin = await bcrypt.hash(this.pin, 12);
 });
 
 userSchema.methods.comparePassword = function (candidate) {
   return bcrypt.compare(candidate, this.password);
+};
+
+userSchema.methods.comparePin = function (candidate) {
+  return bcrypt.compare(candidate, this.pin);
 };
 
 module.exports = mongoose.model('User', userSchema);

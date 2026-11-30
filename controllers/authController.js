@@ -12,8 +12,27 @@ async function login(req, res) {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ message: 'Validation failed', errors: sanitizedValidationErrors(errors) });
 
-  const user = await User.findOne({ email: String(req.body.email).toLowerCase().trim(), isActive: true }).select('+password');
-  if (!user || !(await user.comparePassword(req.body.password))) return res.status(401).json({ message: 'Invalid email or password' });
+  let user;
+  if (req.body.mobile !== undefined) {
+    const users = await User.find({
+      mobile: String(req.body.mobile).trim(),
+      role: 'EMPLOYEE',
+      isActive: true,
+    }).select('+pin').limit(2);
+    user = users.length === 1 ? users[0] : null;
+    if (!user?.pin || !(await user.comparePin(String(req.body.pin)))) {
+      return res.status(401).json({ message: 'Invalid mobile number or PIN' });
+    }
+  } else {
+    user = await User.findOne({
+      email: String(req.body.email).toLowerCase().trim(),
+      role: 'ADMIN',
+      isActive: true,
+    }).select('+password');
+    if (!user || !(await user.comparePassword(req.body.password))) {
+      return res.status(401).json({ message: 'Invalid email or password' });
+    }
+  }
 
   const token = signToken(user);
   setAuthCookie(res, token);
@@ -52,7 +71,7 @@ async function forgotPassword(req, res) {
   if (!errors.isEmpty()) return res.status(400).json({ message: 'Validation failed', errors: sanitizedValidationErrors(errors) });
 
   const email = String(req.body.email).trim().toLowerCase();
-  const user = await User.findOne({ email, isActive: true });
+  const user = await User.findOne({ email, role: 'ADMIN', isActive: true });
   if (user) {
     const resetToken = crypto.randomBytes(32).toString('hex');
     user.passwordResetTokenHash = crypto.createHash('sha256').update(resetToken).digest('hex');
@@ -82,6 +101,7 @@ async function resetPassword(req, res) {
   const user = await User.findOne({
     passwordResetTokenHash: tokenHash,
     passwordResetExpiresAt: { $gt: new Date() },
+    role: 'ADMIN',
     isActive: true,
   }).select('+passwordResetTokenHash +passwordResetExpiresAt');
   if (!user) return res.status(400).json({ message: 'This password reset link is invalid or expired. Request a new one.' });
