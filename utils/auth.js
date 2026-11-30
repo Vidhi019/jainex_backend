@@ -9,7 +9,7 @@ function setAuthCookie(res, token) {
   res.cookie('access_token', token, {
     httpOnly: true,
     secure,
-    sameSite: secure ? 'none' : 'lax',
+    sameSite: process.env.COOKIE_SAMESITE || 'lax',
     maxAge: 8 * 60 * 60 * 1000,
   });
 }
