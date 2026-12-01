@@ -8,11 +8,22 @@ const locationSchema = new mongoose.Schema({
   accuracy: { type: Number, required: true, min: 0 },
 }, { _id: false });
 
+const trackedLocationSchema = new mongoose.Schema({
+  time: { type: Date, required: true },
+  latitude: { type: Number, required: true, min: -90, max: 90 },
+  longitude: { type: Number, required: true, min: -180, max: 180 },
+  accuracy: { type: Number, required: true, min: 0 },
+}, { _id: false });
+
 const attendanceSchema = new mongoose.Schema({
   workerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   attendanceDate: { type: Date, required: true, index: true },
   checkIn: locationSchema,
   checkOut: locationSchema,
+  lastLocation: trackedLocationSchema,
+  outsideGeofence: { type: Boolean, default: null },
+  outsideGeofenceSince: Date,
+  geofenceExitNotifiedAt: Date,
   totalWorkingMinutes: { type: Number, min: 0, default: null },
   status: { type: String, enum: ['PRESENT', 'LATE', 'ABSENT', 'INCOMPLETE', 'ON_LEAVE'], default: 'INCOMPLETE' },
   isLate: { type: Boolean, default: false },

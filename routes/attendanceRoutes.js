@@ -6,6 +6,7 @@ const router = express.Router();
 router.use(authenticate);
 router.post('/check-in', c.checkIn);
 router.post('/check-out', c.checkOut);
+router.post('/location', authorize('EMPLOYEE'), c.updateLiveLocation);
 router.get('/my', c.myAttendance);
 router.get('/all', authorize('ADMIN'), c.allAttendance);
 router.get('/reports', authorize('ADMIN'), c.reports);

@@ -7,6 +7,7 @@ const { uploadDataUri } = require('../config/cloudinary');
 const { sendNotification } = require('../services/notificationService');
 const { startOfDay, formatMinutes } = require('../utils/dates');
 const { getCheckInStatus, isAttendanceIncomplete } = require('../utils/attendanceStatus');
+const { distanceMeters, isOutsideGeofence } = require('../utils/geofence');
 const {
   formatEmailDate,
   formatEmailDateTime,
@@ -33,14 +34,82 @@ function validLocation(body) {
 async function geofenceCheck(body) {
   const settings = await Settings.findOne();
   if (!settings?.geofenceEnabled) return;
-  if (!settings.officeLatitude || !settings.officeLongitude) throw Object.assign(new Error('Office geofence is not configured'), { status: 400 });
-  const R = 6371000;
-  const toRad = (v) => v * Math.PI / 180;
-  const dLat = toRad(Number(body.latitude) - settings.officeLatitude);
-  const dLon = toRad(Number(body.longitude) - settings.officeLongitude);
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(settings.officeLatitude)) * Math.cos(toRad(Number(body.latitude))) * Math.sin(dLon / 2) ** 2;
-  const distance = 2 * R * Math.asin(Math.sqrt(a));
+  if (!Number.isFinite(settings.officeLatitude) || !Number.isFinite(settings.officeLongitude)) {
+    throw Object.assign(new Error('Office geofence is not configured'), { status: 400 });
+  }
+  const distance = distanceMeters(
+    settings.officeLatitude,
+    settings.officeLongitude,
+    Number(body.latitude),
+    Number(body.longitude),
+  );
   if (distance > settings.attendanceRadiusMeters) throw Object.assign(new Error('You are outside the configured office geofence'), { status: 400 });
+}
+
+async function updateLiveLocation(req, res) {
+  try {
+    if (!validLocation(req.body)) return res.status(400).json({ message: 'Valid GPS coordinates and accuracy are required' });
+
+    const settings = await Settings.findOne();
+    if (!settings?.geofenceEnabled) return res.json({ tracking: false });
+    if (!Number.isFinite(settings.officeLatitude) || !Number.isFinite(settings.officeLongitude)) {
+      return res.status(400).json({ message: 'Office geofence is not configured' });
+    }
+
+    const attendance = await Attendance.findOne({
+      workerId: req.user._id,
+      attendanceDate: startOfDay(),
+      checkIn: { $exists: true },
+      checkOut: { $exists: false },
+    });
+    if (!attendance) return res.json({ tracking: false });
+
+    const now = new Date();
+    const location = {
+      time: now,
+      latitude: Number(req.body.latitude),
+      longitude: Number(req.body.longitude),
+      accuracy: Number(req.body.accuracy),
+    };
+    const outsideGeofence = isOutsideGeofence(location, settings);
+    const shouldNotify = outsideGeofence && !attendance.geofenceExitNotifiedAt;
+
+    attendance.lastLocation = location;
+    attendance.outsideGeofence = outsideGeofence;
+    attendance.outsideGeofenceSince = outsideGeofence
+      ? attendance.outsideGeofenceSince || now
+      : undefined;
+    if (shouldNotify) attendance.geofenceExitNotifiedAt = now;
+    await attendance.save();
+
+    if (shouldNotify) {
+      const distance = Math.round(distanceMeters(
+        settings.officeLatitude,
+        settings.officeLongitude,
+        location.latitude,
+        location.longitude,
+      ));
+      const timeZone = settings.timezone || 'Asia/Kolkata';
+      const mapUrl = `https://www.google.com/maps/search/?api=1&query=${location.latitude},${location.longitude}`;
+      const html = `<div style="font-family:Arial,sans-serif;color:#0f172a"><h2>Employee left the office area</h2><p><strong>${escapeHtml(req.user.name)}</strong> is outside the configured attendance radius during an active shift.</p><p>Estimated distance from office: ${distance} m (radius: ${settings.attendanceRadiusMeters} m). GPS accuracy: ±${Math.round(location.accuracy)} m.</p><p>Reported at ${escapeHtml(formatEmailDateTime(now, timeZone))}.</p><p><a href="${mapUrl}">View latest location in Google Maps</a></p></div>`;
+
+      sendNotification({
+        type: 'GEOFENCE_EXIT',
+        recipient: settings.adminEmail || process.env.ADMIN_EMAIL,
+        subject: `Employee outside office area - ${req.user.name}`,
+        html,
+        payload: { attendanceId: attendance._id, workerId: req.user._id, distanceMeters: distance },
+      }).catch((error) => console.error('Failed to queue geofence notification:', error.message));
+    }
+
+    res.json({
+      tracking: true,
+      outsideGeofence,
+      lastLocation: location,
+    });
+  } catch (error) {
+    res.status(error.status || 500).json({ message: error.message });
+  }
 }
 
 async function checkIn(req, res) {
@@ -84,7 +153,6 @@ async function checkOut(req, res) {
   try {
     if (!req.body.selfie || !req.body.selfie.startsWith('data:image/')) return res.status(400).json({ message: 'A live camera selfie is required' });
     if (!validLocation(req.body)) return res.status(400).json({ message: 'Valid GPS coordinates and accuracy are required' });
-    await geofenceCheck(req.body);
     const today = startOfDay();
     const attendance = await Attendance.findOne({ workerId: req.user._id, attendanceDate: today });
     if (!attendance?.checkIn?.time) return res.status(400).json({ message: 'Check-in is required before check-out' });
@@ -203,4 +271,4 @@ async function exportExcel(req, res) {
   await workbook.xlsx.write(res); res.end();
 }
 
-module.exports = { checkIn, checkOut, myAttendance, allAttendance, getAttendance, reports, exportExcel };
+module.exports = { checkIn, checkOut, updateLiveLocation, myAttendance, allAttendance, getAttendance, reports, exportExcel };
