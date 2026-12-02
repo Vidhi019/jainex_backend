@@ -51,3 +51,14 @@ test('new employees cannot be created without a PIN', async () => {
 
   await assert.rejects(employee.validate(), /pin/i);
 });
+
+test('employee PINs must contain exactly four digits', async () => {
+  const employee = new User({
+    name: 'Test Employee',
+    mobile: '9876543212',
+    role: 'EMPLOYEE',
+    pin: '42ab',
+  });
+
+  await assert.rejects(employee.validate(), /PIN must be exactly 4 digits/i);
+});

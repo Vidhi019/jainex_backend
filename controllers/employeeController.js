@@ -10,11 +10,15 @@ async function createAccount(req, res, role) {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ message: 'Validation failed', errors: errors.array() });
   if (role === 'EMPLOYEE') {
-    const existingEmployee = await User.findOne({ mobile: req.body.mobile.trim(), role: 'EMPLOYEE' }).select('_id');
+    const existingEmployee = await User.findOne({
+      mobile: req.body.mobile.trim(),
+      role: 'EMPLOYEE',
+      isActive: true,
+    }).select('_id');
     if (existingEmployee) return res.status(409).json({ message: 'An employee account with this mobile number already exists' });
   }
 
-  const credential = role === 'EMPLOYEE' ? temporaryPin() : temporaryPassword();
+  const credential = role === 'EMPLOYEE' ? req.body.pin : temporaryPassword();
   const accountData = role === 'EMPLOYEE'
     ? Object.fromEntries(['name', 'mobile', 'designation', 'joiningDate', 'address', 'profileImageUrl']
       .filter((key) => req.body[key] !== undefined)
@@ -73,6 +77,7 @@ async function updateEmployee(req, res) {
         _id: { $ne: req.params.id },
         mobile: updates.mobile,
         role: 'EMPLOYEE',
+        isActive: true,
       }).select('_id');
       if (existingEmployee) return res.status(409).json({ message: 'An employee account with this mobile number already exists' });
     }

@@ -8,6 +8,7 @@ router.use(authenticate, authorize('ADMIN'));
 router.post('/', [
   body('name').trim().notEmpty(),
   body('mobile').trim().notEmpty(),
+  body('pin').isString().matches(/^\d{4}$/).withMessage('PIN must be exactly 4 digits'),
   body('designation').optional().trim(),
   body('joiningDate').optional().isISO8601(),
   body('address').optional().trim(),

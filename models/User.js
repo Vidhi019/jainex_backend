@@ -12,7 +12,12 @@ const userSchema = new mongoose.Schema({
   address: { type: String, trim: true },
   profileImageUrl: { type: String, default: '' },
   password: { type: String, required: function () { return this.role === 'ADMIN'; }, select: false },
-  pin: { type: String, required: function () { return this.isNew && this.role === 'EMPLOYEE'; }, select: false },
+  pin: {
+    type: String,
+    required: function () { return this.isNew && this.role === 'EMPLOYEE'; },
+    match: [/^\d{4}$/, 'PIN must be exactly 4 digits'],
+    select: false,
+  },
   passwordResetTokenHash: { type: String, select: false },
   passwordResetExpiresAt: { type: Date, select: false },
   role: { type: String, enum: ['ADMIN', 'EMPLOYEE'], default: 'EMPLOYEE' },
