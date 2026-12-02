@@ -1,7 +1,7 @@
 const { validationResult } = require('express-validator');
 const crypto = require('crypto');
 const User = require('../models/User');
-const { signToken, setAuthCookie } = require('../utils/auth');
+const { signToken, getTokenExpiration, setAuthCookie } = require('../utils/auth');
 const { sendNotification } = require('../services/notificationService');
 
 function sanitizedValidationErrors(result) {
@@ -36,7 +36,10 @@ async function login(req, res) {
 
   const token = signToken(user);
   setAuthCookie(res, token);
-  res.json({ user: { id: user._id, name: user.name, role: user.role, mustChangePassword: user.mustChangePassword } });
+  res.json({
+    user: { id: user._id, name: user.name, role: user.role, mustChangePassword: user.mustChangePassword },
+    expiresAt: getTokenExpiration(token),
+  });
 }
 
 function logout(_req, res) {
@@ -45,9 +48,9 @@ function logout(_req, res) {
 }
 
 async function me(req, res) {
-  if (!req.user) return res.json({ user: null });
+  if (!req.user) return res.json({ user: null, expiresAt: null });
   const user = await User.findById(req.user._id).select('-password');
-  res.json({ user });
+  res.json({ user, expiresAt: user ? req.authExpiresAt : null });
 }
 
 async function changePassword(req, res) {

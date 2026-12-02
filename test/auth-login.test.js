@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const jwt = require('jsonwebtoken');
 
 const User = require('../models/User');
 const { login } = require('../controllers/authController');
@@ -45,6 +46,7 @@ test('employee login looks up an active employee by mobile and verifies their PI
 
   assert.deepEqual(filter, { mobile: '9876543210', role: 'EMPLOYEE', isActive: true });
   assert.equal(response.body.user.role, 'EMPLOYEE');
+  assert.equal(response.body.expiresAt, jwt.decode(cookie.value).exp * 1000);
   assert.equal(cookie.name, 'access_token');
   assert.ok(cookie.value);
 });

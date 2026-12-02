@@ -21,15 +21,18 @@ async function authenticateSession(req, res, next) {
   const token = req.cookies?.access_token || (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : null);
   if (!token) {
     req.user = null;
+    req.authExpiresAt = null;
     return next();
   }
 
   let payload;
   try {
     payload = jwt.verify(token, process.env.JWT_SECRET);
+    req.authExpiresAt = payload.exp ? payload.exp * 1000 : null;
   } catch (error) {
     if (error instanceof jwt.JsonWebTokenError) {
       req.user = null;
+      req.authExpiresAt = null;
       return next();
     }
     return next(error);

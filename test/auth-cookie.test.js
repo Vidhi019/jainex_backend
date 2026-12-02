@@ -1,7 +1,22 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { setAuthCookie } = require('../utils/auth');
+const jwt = require('jsonwebtoken');
+const { signToken, setAuthCookie } = require('../utils/auth');
+
+test('auth tokens expire after 12 hours', (t) => {
+  const previousSecret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'test-jwt-secret';
+  t.after(() => {
+    if (previousSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previousSecret;
+  });
+
+  const token = signToken({ _id: 'admin-id', role: 'ADMIN' });
+  const payload = jwt.decode(token);
+
+  assert.equal(payload.exp - payload.iat, 12 * 60 * 60);
+});
 
 test('production auth cookies are secure and use same-site protection', (t) => {
   const previousNodeEnv = process.env.NODE_ENV;
@@ -25,4 +40,5 @@ test('production auth cookies are secure and use same-site protection', (t) => {
   assert.equal(cookieOptions.secure, true);
   assert.equal(cookieOptions.sameSite, 'lax');
   assert.equal(cookieOptions.httpOnly, true);
+  assert.equal(cookieOptions.maxAge, 12 * 60 * 60 * 1000);
 });
