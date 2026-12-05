@@ -39,7 +39,7 @@ router.get('/admin', authorize('ADMIN'), async (_req, res) => {
   const cutoff = getAbsenceCutoffState({
     timestamp: now,
     timeZone: settings?.timezone || 'Asia/Kolkata',
-    officeEndTime: settings?.officeEndTime || '18:00',
+    absenceCutoffTime: '13:00',
     workingDays: settings?.workingDays?.length ? settings.workingDays : [1, 2, 3, 4, 5],
     weeklyHolidays: settings?.weeklyHolidays || [0],
   });

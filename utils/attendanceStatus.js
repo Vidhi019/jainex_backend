@@ -92,19 +92,19 @@ function getLocalParts(timestamp, timeZone) {
 function getAbsenceCutoffState({
   timestamp = new Date(),
   timeZone = 'Asia/Kolkata',
-  officeEndTime = '18:00',
+  absenceCutoffTime = '13:00',
   workingDays = [1, 2, 3, 4, 5],
   weeklyHolidays = [0],
 }) {
   const { weekday, minutes } = getLocalParts(timestamp, timeZone);
   const isWorkingDay = workingDays.includes(weekday) && !weeklyHolidays.includes(weekday);
-  const [endHour, endMinute] = officeEndTime.split(':').map(Number);
-  const validEndTime = Number.isInteger(endHour) && endHour >= 0 && endHour <= 23
-    && Number.isInteger(endMinute) && endMinute >= 0 && endMinute <= 59;
+  const [cutoffHour, cutoffMinute] = absenceCutoffTime.split(':').map(Number);
+  const validCutoffTime = Number.isInteger(cutoffHour) && cutoffHour >= 0 && cutoffHour <= 23
+    && Number.isInteger(cutoffMinute) && cutoffMinute >= 0 && cutoffMinute <= 59;
 
   return {
     isWorkingDay,
-    cutoffReached: isWorkingDay && validEndTime && minutes >= endHour * 60 + endMinute,
+    cutoffReached: isWorkingDay && validCutoffTime && minutes >= cutoffHour * 60 + cutoffMinute,
   };
 }
 

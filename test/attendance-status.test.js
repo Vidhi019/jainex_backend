@@ -46,15 +46,15 @@ test('missing attendance check-out is incomplete without changing present/late s
   assert.notEqual(getCheckInStatus(new Date('2026-11-25T03:46:00Z'), '09:15', 'Asia/Kolkata'), 'ABSENT');
 });
 
-test('only counts no-check-in employees absent after office close on working days', () => {
-  const settings = { timeZone: 'Asia/Kolkata', officeEndTime: '18:00' };
+test('marks no-check-in employees absent after 1 PM on working days', () => {
+  const settings = { timeZone: 'Asia/Kolkata', absenceCutoffTime: '13:00' };
   assert.equal(getAbsenceCutoffState({
     ...settings,
-    timestamp: new Date('2026-11-25T12:29:00Z'),
+    timestamp: new Date('2026-11-25T07:29:00Z'),
   }).cutoffReached, false);
   assert.equal(getAbsenceCutoffState({
     ...settings,
-    timestamp: new Date('2026-11-25T12:30:00Z'),
+    timestamp: new Date('2026-11-25T07:30:00Z'),
   }).cutoffReached, true);
   assert.equal(getAbsenceCutoffState({
     ...settings,

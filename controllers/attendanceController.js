@@ -2,11 +2,18 @@ const ExcelJS = require('exceljs');
 const Attendance = require('../models/Attendance');
 const Settings = require('../models/Settings');
 const User = require('../models/User');
+const LeaveRequest = require('../models/LeaveRequest');
 const AuditLog = require('../models/AuditLog');
 const { uploadDataUri } = require('../config/cloudinary');
 const { sendNotification } = require('../services/notificationService');
 const { startOfDay, formatMinutes } = require('../utils/dates');
-const { getCheckInStatus, isAttendanceIncomplete, calculateWorkingMinutes, calculateOvertime } = require('../utils/attendanceStatus');
+const {
+  getCheckInStatus,
+  isAttendanceIncomplete,
+  calculateWorkingMinutes,
+  calculateOvertime,
+  getAbsenceCutoffState,
+} = require('../utils/attendanceStatus');
 const { distanceMeters, isOutsideGeofence } = require('../utils/geofence');
 const {
   formatEmailDate,
@@ -24,6 +31,58 @@ function escapeHtml(value) {
     '"': '&quot;',
     "'": '&#39;',
   })[character]);
+}
+
+async function appendCurrentAbsentEmployees(records, { now = new Date(), startDate, endDate, status, search } = {}) {
+  if (status && status !== 'ABSENT') return records;
+
+  const today = startOfDay(now);
+  const todayKey = today.toISOString().slice(0, 10);
+  if ((startDate && String(startDate).slice(0, 10) > todayKey)
+    || (endDate && String(endDate).slice(0, 10) < todayKey)) return records;
+
+  const settings = await Settings.findOne();
+  const cutoff = getAbsenceCutoffState({
+    timestamp: now,
+    timeZone: settings?.timezone || 'Asia/Kolkata',
+    absenceCutoffTime: '13:00',
+    workingDays: settings?.workingDays?.length ? settings.workingDays : [1, 2, 3, 4, 5],
+    weeklyHolidays: settings?.weeklyHolidays || [0],
+  });
+  if (!cutoff.cutoffReached) return records;
+
+  const [employees, todayRecords, approvedLeaves] = await Promise.all([
+    User.find({ role: 'EMPLOYEE', isActive: true, deletedAt: null }).select('_id name mobile designation').lean(),
+    Attendance.find({ attendanceDate: today }).select('workerId').lean(),
+    LeaveRequest.find({
+      status: 'Approved',
+      startDate: { $lte: now },
+      endDate: { $gte: today },
+    }).select('workerId').lean(),
+  ]);
+  const markedIds = new Set(todayRecords.map((record) => String(record.workerId)));
+  const leaveIds = new Set(approvedLeaves.map((leave) => String(leave.workerId)));
+  const searchPattern = search
+    ? new RegExp(String(search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')
+    : null;
+  const absentRecords = employees
+    .filter((employee) => !markedIds.has(String(employee._id))
+      && !leaveIds.has(String(employee._id))
+      && (!searchPattern || searchPattern.test(employee.name) || searchPattern.test(employee.mobile || '')))
+    .map((employee) => ({
+      _id: `absent-${employee._id}-${todayKey}`,
+      workerId: employee,
+      attendanceDate: today,
+      checkIn: null,
+      checkOut: null,
+      totalWorkingMinutes: null,
+      status: 'ABSENT',
+      isLate: false,
+      isOvertime: false,
+      overtimeMinutes: 0,
+    }));
+
+  return records.concat(absentRecords);
 }
 
 function validLocation(body) {
@@ -254,7 +313,11 @@ async function getAttendance(req, res) {
   res.json({ attendance });
 }
 
-async function reports(req, res) { const records = await Attendance.find().populate('workerId', 'name mobile designation'); res.json({ records }); }
+async function reports(req, res) {
+  const records = await Attendance.find().populate('workerId', 'name mobile designation');
+  const reportRecords = await appendCurrentAbsentEmployees(records);
+  res.json({ records: reportRecords });
+}
 
 async function exportExcel(req, res) {
   const filter = {}; if (req.query.startDate) filter.attendanceDate = { $gte: new Date(req.query.startDate) }; if (req.query.endDate) filter.attendanceDate = { ...filter.attendanceDate, $lte: new Date(req.query.endDate) }; if (req.query.status) filter.status = req.query.status;
@@ -266,7 +329,13 @@ async function exportExcel(req, res) {
     }).select('_id');
     filter.workerId = { $in: workers.map((worker) => worker._id) };
   }
-  const records = await Attendance.find(filter).populate('workerId', 'name mobile designation');
+  const attendanceRecords = await Attendance.find(filter).populate('workerId', 'name mobile designation');
+  const records = await appendCurrentAbsentEmployees(attendanceRecords, {
+    startDate: req.query.startDate,
+    endDate: req.query.endDate,
+    status: req.query.status,
+    search: req.query.search,
+  });
   const workbook = new ExcelJS.Workbook(); const sheet = workbook.addWorksheet('DAILY ATTENDANCE');
   sheet.columns = [{ header: 'Sr. No.' }, { header: 'Employee Name' }, { header: 'Mobile' }, { header: 'Designation' }, { header: 'Date' }, { header: 'Check-in Time' }, { header: 'Check-out Time' }, { header: 'Total Working Hours' }, { header: 'Overtime Hours' }, { header: 'Attendance Status' }];
   records.forEach((record, i) => {
