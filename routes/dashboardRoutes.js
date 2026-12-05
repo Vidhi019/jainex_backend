@@ -64,6 +64,7 @@ router.get('/admin', authorize('ADMIN'), async (_req, res) => {
       incompleteAttendance,
     },
     absentEmployees: cutoff.cutoffReached ? unmarkedEmployees : [],
+    notCheckedInEmployees: unmarkedEmployees,
     presentEmployees,
     lateCheckIns,
     recentCheckIns: todayRecords.filter((record) => record.checkIn).slice(-10),
@@ -75,7 +76,13 @@ router.get('/admin', authorize('ADMIN'), async (_req, res) => {
 router.get('/employee', async (req, res) => {
   const today = startOfDay();
   const [todayAttendance, history, leaves] = await Promise.all([
-    Attendance.findOne({ workerId: req.user._id, attendanceDate: today }),
+    Attendance.findOne({
+      workerId: req.user._id,
+      $or: [
+        { attendanceDate: today },
+        { checkOut: { $exists: false } },
+      ],
+    }).sort({ attendanceDate: -1, updatedAt: -1 }),
     Attendance.find({ workerId: req.user._id }).sort({ attendanceDate: -1 }).limit(31),
     LeaveRequest.find({ workerId: req.user._id }).sort({ createdAt: -1 }).limit(20),
   ]);

@@ -1,11 +1,36 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  calculateWorkingMinutes,
+  calculateOvertime,
   getAbsenceCutoffState,
   getCheckInStatus,
   isAttendanceIncomplete,
   splitAttendanceByCheckInStatus,
 } = require('../utils/attendanceStatus');
+
+test('marks shifts longer than 13 hours as overtime', () => {
+  assert.deepEqual(calculateOvertime(780), { isOvertime: false, overtimeMinutes: 0 });
+  assert.deepEqual(calculateOvertime(781), { isOvertime: true, overtimeMinutes: 1 });
+  assert.deepEqual(calculateOvertime(14 * 60), { isOvertime: true, overtimeMinutes: 60 });
+});
+
+test('sums completed same-day and overnight work sessions', () => {
+  const attendance = {
+    sessions: [
+      {
+        checkIn: { time: new Date('2026-12-05T03:30:00Z') },
+        checkOut: { time: new Date('2026-12-06T02:30:00Z') },
+      },
+      {
+        checkIn: { time: new Date('2026-12-06T04:30:00Z') },
+        checkOut: { time: new Date('2026-12-06T06:30:00Z') },
+      },
+    ],
+  };
+
+  assert.equal(calculateWorkingMinutes(attendance), 1500);
+});
 
 test('marks check-ins at or before the threshold as present', () => {
   assert.equal(getCheckInStatus(new Date('2026-11-25T03:45:00Z'), '09:15', 'Asia/Kolkata'), 'PRESENT');

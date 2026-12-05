@@ -33,6 +33,29 @@ function isAttendanceIncomplete(attendance) {
   return Boolean(attendance.checkIn?.time && !attendance.checkOut?.time);
 }
 
+function calculateWorkingMinutes(attendance) {
+  if (!attendance) return null;
+
+  if (attendance.sessions?.length) {
+    const milliseconds = attendance.sessions.reduce((total, session) => {
+      if (!session.checkIn?.time || !session.checkOut?.time) return total;
+      const elapsed = new Date(session.checkOut.time).getTime() - new Date(session.checkIn.time).getTime();
+      return total + (elapsed > 0 ? elapsed : 0);
+    }, 0);
+    return Math.max(0, Math.round(milliseconds / 60000));
+  }
+
+  if (!attendance.checkIn?.time || !attendance.checkOut?.time) return null;
+  const elapsed = new Date(attendance.checkOut.time).getTime() - new Date(attendance.checkIn.time).getTime();
+  return elapsed > 0 ? Math.max(0, Math.round(elapsed / 60000)) : null;
+}
+
+function calculateOvertime(totalWorkingMinutes, thresholdMinutes = 13 * 60) {
+  if (totalWorkingMinutes == null) return { isOvertime: false, overtimeMinutes: 0 };
+  const overtimeMinutes = Math.max(0, totalWorkingMinutes - thresholdMinutes);
+  return { isOvertime: overtimeMinutes > 0, overtimeMinutes };
+}
+
 function splitAttendanceByCheckInStatus(records) {
   return records.reduce((groups, record) => {
     if (!record.checkIn?.time) return groups;
@@ -88,6 +111,8 @@ function getAbsenceCutoffState({
 module.exports = {
   getCheckInStatus,
   isAttendanceIncomplete,
+  calculateWorkingMinutes,
+  calculateOvertime,
   splitAttendanceByCheckInStatus,
   getAbsenceCutoffState,
 };

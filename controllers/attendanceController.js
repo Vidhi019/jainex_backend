@@ -6,7 +6,7 @@ const AuditLog = require('../models/AuditLog');
 const { uploadDataUri } = require('../config/cloudinary');
 const { sendNotification } = require('../services/notificationService');
 const { startOfDay, formatMinutes } = require('../utils/dates');
-const { getCheckInStatus, isAttendanceIncomplete } = require('../utils/attendanceStatus');
+const { getCheckInStatus, isAttendanceIncomplete, calculateWorkingMinutes, calculateOvertime } = require('../utils/attendanceStatus');
 const { distanceMeters, isOutsideGeofence } = require('../utils/geofence');
 const {
   formatEmailDate,
@@ -58,7 +58,6 @@ async function updateLiveLocation(req, res) {
 
     const attendance = await Attendance.findOne({
       workerId: req.user._id,
-      attendanceDate: startOfDay(),
       checkIn: { $exists: true },
       checkOut: { $exists: false },
     });
@@ -118,14 +117,39 @@ async function checkIn(req, res) {
     if (!validLocation(req.body)) return res.status(400).json({ message: 'Valid GPS coordinates and accuracy are required' });
     await geofenceCheck(req.body);
     const today = startOfDay();
-    if (await Attendance.findOne({ workerId: req.user._id, attendanceDate: today })) return res.status(409).json({ message: 'Check-in already recorded for today' });
+    const openAttendance = await Attendance.findOne({
+      workerId: req.user._id,
+      checkIn: { $exists: true },
+      checkOut: { $exists: false },
+    });
+    if (openAttendance) return res.status(409).json({ message: 'You are already checked in' });
 
     const selfieUrl = await uploadDataUri(req.body.selfie);
     const now = new Date();
     const settings = await Settings.findOne();
-    const status = getCheckInStatus(now, settings?.lateAfter, settings?.timezone);
-    const isLate = status === 'LATE';
-    const attendance = await Attendance.create({ workerId: req.user._id, attendanceDate: today, checkIn: { time: now, selfieUrl, latitude: Number(req.body.latitude), longitude: Number(req.body.longitude), accuracy: Number(req.body.accuracy) }, status, isLate });
+    const sessionLocation = { time: now, selfieUrl, latitude: Number(req.body.latitude), longitude: Number(req.body.longitude), accuracy: Number(req.body.accuracy) };
+    let attendance = await Attendance.findOne({ workerId: req.user._id, attendanceDate: today });
+
+    if (attendance) {
+      attendance.sessions = attendance.sessions?.length
+        ? [...attendance.sessions, { checkIn: sessionLocation }]
+        : attendance.checkOut?.time
+          ? [{ checkIn: attendance.checkIn, checkOut: attendance.checkOut }, { checkIn: sessionLocation }]
+          : [{ checkIn: attendance.checkIn }, { checkIn: sessionLocation }];
+      attendance.checkOut = undefined;
+      await attendance.save();
+    } else {
+      const status = getCheckInStatus(now, settings?.lateAfter, settings?.timezone);
+      const isLate = status === 'LATE';
+      attendance = await Attendance.create({
+        workerId: req.user._id,
+        attendanceDate: today,
+        checkIn: sessionLocation,
+        sessions: [{ checkIn: sessionLocation }],
+        status,
+        isLate,
+      });
+    }
 
     const timeZone = settings?.timezone || 'Asia/Kolkata';
     const dateTime = formatEmailDateTime(now, timeZone);
@@ -153,33 +177,46 @@ async function checkOut(req, res) {
   try {
     if (!req.body.selfie || !req.body.selfie.startsWith('data:image/')) return res.status(400).json({ message: 'A live camera selfie is required' });
     if (!validLocation(req.body)) return res.status(400).json({ message: 'Valid GPS coordinates and accuracy are required' });
-    const today = startOfDay();
-    const attendance = await Attendance.findOne({ workerId: req.user._id, attendanceDate: today });
+    const attendance = await Attendance.findOne({
+      workerId: req.user._id,
+      checkIn: { $exists: true },
+      checkOut: { $exists: false },
+    });
     if (!attendance?.checkIn?.time) return res.status(400).json({ message: 'Check-in is required before check-out' });
-    if (attendance.checkOut?.time) return res.status(409).json({ message: 'Check-out already recorded for today' });
 
     const selfieUrl = await uploadDataUri(req.body.selfie);
     const now = new Date();
     const settings = await Settings.findOne();
-    let elapsed = now - attendance.checkIn.time;
-    if (elapsed < 0 && settings?.overnightShiftEnabled) elapsed += 24 * 60 * 60 * 1000;
-    if (elapsed < 0) return res.status(400).json({ message: 'Invalid overnight attendance duration' });
-    const minutes = Math.max(0, Math.round(elapsed / 60000));
-    attendance.checkOut = { time: now, selfieUrl, latitude: Number(req.body.latitude), longitude: Number(req.body.longitude), accuracy: Number(req.body.accuracy) };
-    attendance.totalWorkingMinutes = minutes;
+    const sessionLocation = { time: now, selfieUrl, latitude: Number(req.body.latitude), longitude: Number(req.body.longitude), accuracy: Number(req.body.accuracy) };
+
+    if (attendance.sessions?.length) {
+      const openSessionIndex = attendance.sessions.findIndex((session) => (
+        session.checkIn?.time && !session.checkOut?.time
+      ));
+      if (openSessionIndex === -1) return res.status(400).json({ message: 'No active check-in session found' });
+      attendance.sessions[openSessionIndex].checkOut = sessionLocation;
+    } else {
+      attendance.sessions = [{ checkIn: attendance.checkIn, checkOut: sessionLocation }];
+    }
+
+    attendance.checkOut = sessionLocation;
+    attendance.totalWorkingMinutes = calculateWorkingMinutes(attendance);
+    const overtime = calculateOvertime(attendance.totalWorkingMinutes);
+    attendance.isOvertime = overtime.isOvertime;
+    attendance.overtimeMinutes = overtime.overtimeMinutes;
     attendance.status = attendance.isLate ? 'LATE' : 'PRESENT';
     await attendance.save();
 
     const timeZone = settings?.timezone || 'Asia/Kolkata';
     const dateTime = formatEmailDateTime(now, timeZone);
-    const location = buildLocationDetails(req.body);
+    const emailLocation = buildLocationDetails(req.body);
     const html = buildAttendanceEmail({
       title: 'Employee Check-out',
       employee: { name: escapeHtml(req.user.name) },
       dateTime: `${escapeHtml(dateTime)}<br><strong>Check-in:</strong> ${escapeHtml(formatEmailDateTime(attendance.checkIn.time, timeZone))}`,
-      location,
+      location: emailLocation,
       selfieUrl,
-      total: formatMinutes(minutes),
+      total: formatMinutes(attendance.totalWorkingMinutes),
     });
     sendNotification({
       type: 'CHECK_OUT',
@@ -231,12 +268,13 @@ async function exportExcel(req, res) {
   }
   const records = await Attendance.find(filter).populate('workerId', 'name mobile designation');
   const workbook = new ExcelJS.Workbook(); const sheet = workbook.addWorksheet('DAILY ATTENDANCE');
-  sheet.columns = [{ header: 'Sr. No.' }, { header: 'Employee Name' }, { header: 'Mobile' }, { header: 'Designation' }, { header: 'Date' }, { header: 'Check-in Time' }, { header: 'Check-out Time' }, { header: 'Total Working Hours' }, { header: 'Attendance Status' }];
+  sheet.columns = [{ header: 'Sr. No.' }, { header: 'Employee Name' }, { header: 'Mobile' }, { header: 'Designation' }, { header: 'Date' }, { header: 'Check-in Time' }, { header: 'Check-out Time' }, { header: 'Total Working Hours' }, { header: 'Overtime Hours' }, { header: 'Attendance Status' }];
   records.forEach((record, i) => {
     const status = isAttendanceIncomplete(record) ? `${record.status} (INCOMPLETE)` : record.status;
-    sheet.addRow([i + 1, record.workerId?.name, record.workerId?.mobile, record.workerId?.designation, record.attendanceDate, record.checkIn?.time, record.checkOut?.time, formatMinutes(record.totalWorkingMinutes), status]);
+    const overtimeMinutes = record.isOvertime ? (record.overtimeMinutes || Math.max(0, record.totalWorkingMinutes - 780)) : 0;
+    sheet.addRow([i + 1, record.workerId?.name, record.workerId?.mobile, record.workerId?.designation, record.attendanceDate, record.checkIn?.time, record.checkOut?.time, formatMinutes(record.totalWorkingMinutes), overtimeMinutes ? formatMinutes(overtimeMinutes) : '00:00', status]);
   });
-  sheet.getRow(1).font = { bold: true }; sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2563EB' } }; sheet.autoFilter = { from: 'A1', to: 'I1' }; sheet.views = [{ state: 'frozen', ySplit: 1 }]; sheet.columns.forEach((col) => { col.width = 20; });
+  sheet.getRow(1).font = { bold: true }; sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2563EB' } }; sheet.autoFilter = { from: 'A1', to: 'J1' }; sheet.views = [{ state: 'frozen', ySplit: 1 }]; sheet.columns.forEach((col) => { col.width = 20; });
 
   const employeeMap = new Map();
   records.forEach((record) => {
