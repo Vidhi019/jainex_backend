@@ -50,9 +50,26 @@ function calculateWorkingMinutes(attendance) {
   return elapsed > 0 ? Math.max(0, Math.round(elapsed / 60000)) : null;
 }
 
-function calculateOvertime(totalWorkingMinutes, thresholdMinutes = 13 * 60) {
+function calculateOvertime(totalWorkingMinutes, thresholdMinutes = 12 * 60) {
   if (totalWorkingMinutes == null) return { isOvertime: false, overtimeMinutes: 0 };
+  if (!Number.isFinite(thresholdMinutes) || thresholdMinutes < 0) thresholdMinutes = 12 * 60;
   const overtimeMinutes = Math.max(0, totalWorkingMinutes - thresholdMinutes);
+  return { isOvertime: overtimeMinutes > 0, overtimeMinutes };
+}
+
+function calculateAttendanceOvertime(attendance) {
+  if (!attendance) return { isOvertime: false, overtimeMinutes: 0 };
+  const shifts = attendance.sessions?.length
+    ? attendance.sessions
+    : [{ checkIn: attendance.checkIn, checkOut: attendance.checkOut }];
+  const overtimeMinutes = shifts.reduce((total, shift) => {
+    if (!shift.checkIn?.time || !shift.checkOut?.time) return total;
+    const elapsed = new Date(shift.checkOut.time).getTime() - new Date(shift.checkIn.time).getTime();
+    if (elapsed <= 0) return total;
+    const shiftMinutes = Math.round(elapsed / 60000);
+    return total + calculateOvertime(shiftMinutes).overtimeMinutes;
+  }, 0);
+
   return { isOvertime: overtimeMinutes > 0, overtimeMinutes };
 }
 
@@ -113,6 +130,7 @@ module.exports = {
   isAttendanceIncomplete,
   calculateWorkingMinutes,
   calculateOvertime,
+  calculateAttendanceOvertime,
   splitAttendanceByCheckInStatus,
   getAbsenceCutoffState,
 };

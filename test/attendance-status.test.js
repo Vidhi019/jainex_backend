@@ -3,16 +3,27 @@ const assert = require('node:assert/strict');
 const {
   calculateWorkingMinutes,
   calculateOvertime,
+  calculateAttendanceOvertime,
   getAbsenceCutoffState,
   getCheckInStatus,
   isAttendanceIncomplete,
   splitAttendanceByCheckInStatus,
 } = require('../utils/attendanceStatus');
 
-test('marks shifts longer than 13 hours as overtime', () => {
-  assert.deepEqual(calculateOvertime(780), { isOvertime: false, overtimeMinutes: 0 });
-  assert.deepEqual(calculateOvertime(781), { isOvertime: true, overtimeMinutes: 1 });
-  assert.deepEqual(calculateOvertime(14 * 60), { isOvertime: true, overtimeMinutes: 60 });
+test('calculates overtime only beyond 12 hours in each shift', () => {
+  assert.deepEqual(calculateOvertime(12 * 60), { isOvertime: false, overtimeMinutes: 0 });
+  assert.deepEqual(calculateOvertime(14 * 60), { isOvertime: true, overtimeMinutes: 120 });
+  assert.deepEqual(calculateAttendanceOvertime({
+    sessions: [
+      { checkIn: { time: new Date('2026-12-05T00:00:00Z') }, checkOut: { time: new Date('2026-12-05T06:00:00Z') } },
+      { checkIn: { time: new Date('2026-12-05T08:00:00Z') }, checkOut: { time: new Date('2026-12-05T14:00:00Z') } },
+    ],
+  }), { isOvertime: false, overtimeMinutes: 0 });
+  assert.deepEqual(calculateAttendanceOvertime({
+    sessions: [
+      { checkIn: { time: new Date('2026-12-05T00:00:00Z') }, checkOut: { time: new Date('2026-12-05T14:00:00Z') } },
+    ],
+  }), { isOvertime: true, overtimeMinutes: 120 });
 });
 
 test('sums completed same-day and overnight work sessions', () => {

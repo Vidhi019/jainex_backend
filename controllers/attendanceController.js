@@ -11,7 +11,7 @@ const {
   getCheckInStatus,
   isAttendanceIncomplete,
   calculateWorkingMinutes,
-  calculateOvertime,
+  calculateAttendanceOvertime,
   getAbsenceCutoffState,
 } = require('../utils/attendanceStatus');
 const { distanceMeters, isOutsideGeofence } = require('../utils/geofence');
@@ -31,6 +31,15 @@ function escapeHtml(value) {
     '"': '&quot;',
     "'": '&#39;',
   })[character]);
+}
+
+function applyCalculatedOvertime(records) {
+  records.forEach((record) => {
+    if (record.totalWorkingMinutes == null) return;
+    const overtime = calculateAttendanceOvertime(record);
+    record.isOvertime = overtime.isOvertime;
+    record.overtimeMinutes = overtime.overtimeMinutes;
+  });
 }
 
 async function appendCurrentAbsentEmployees(records, { now = new Date(), startDate, endDate, status, search } = {}) {
@@ -260,7 +269,7 @@ async function checkOut(req, res) {
 
     attendance.checkOut = sessionLocation;
     attendance.totalWorkingMinutes = calculateWorkingMinutes(attendance);
-    const overtime = calculateOvertime(attendance.totalWorkingMinutes);
+    const overtime = calculateAttendanceOvertime(attendance);
     attendance.isOvertime = overtime.isOvertime;
     attendance.overtimeMinutes = overtime.overtimeMinutes;
     attendance.status = attendance.isLate ? 'LATE' : 'PRESENT';
@@ -294,6 +303,7 @@ async function myAttendance(req, res) {
   const limit = Math.min(Math.max(Number(req.query.limit) || 31, 1), 100);
   const filter = { workerId: req.user._id }; if (req.query.startDate || req.query.endDate) filter.attendanceDate = { ...(req.query.startDate ? { $gte: new Date(req.query.startDate) } : {}), ...(req.query.endDate ? { $lte: new Date(req.query.endDate) } : {}) };
   const [records, total] = await Promise.all([Attendance.find(filter).sort({ attendanceDate: -1 }).skip((page - 1) * limit).limit(limit), Attendance.countDocuments(filter)]);
+  applyCalculatedOvertime(records);
   res.json({ records, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
 }
 
@@ -303,6 +313,7 @@ async function allAttendance(req, res) {
   if (req.query.mobile) { const employee = await User.findOne({ mobile: req.query.mobile, role: 'EMPLOYEE' }); if (employee) filter.workerId = employee._id; else return res.json({ records: [], pagination: { page, limit, total: 0, pages: 0 } }); }
   if (req.query.startDate || req.query.endDate) filter.attendanceDate = { ...(req.query.startDate ? { $gte: new Date(req.query.startDate) } : {}), ...(req.query.endDate ? { $lte: new Date(req.query.endDate) } : {}) };
   const [records, total] = await Promise.all([Attendance.find(filter).populate('workerId', 'name mobile designation').sort({ attendanceDate: -1 }).skip((page - 1) * limit).limit(limit), Attendance.countDocuments(filter)]);
+  applyCalculatedOvertime(records);
   res.json({ records, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
 }
 
@@ -310,12 +321,14 @@ async function getAttendance(req, res) {
   const attendance = await Attendance.findById(req.params.id).populate('workerId', 'name mobile designation');
   if (!attendance) return res.status(404).json({ message: 'Attendance record not found' });
   if (req.user.role !== 'ADMIN' && String(attendance.workerId._id) !== String(req.user._id)) return res.status(403).json({ message: 'Forbidden' });
+  applyCalculatedOvertime([attendance]);
   res.json({ attendance });
 }
 
 async function reports(req, res) {
   const records = await Attendance.find().populate('workerId', 'name mobile designation');
   const reportRecords = await appendCurrentAbsentEmployees(records);
+  applyCalculatedOvertime(reportRecords);
   res.json({ records: reportRecords });
 }
 
@@ -340,7 +353,8 @@ async function exportExcel(req, res) {
   sheet.columns = [{ header: 'Sr. No.' }, { header: 'Employee Name' }, { header: 'Mobile' }, { header: 'Designation' }, { header: 'Date' }, { header: 'Check-in Time' }, { header: 'Check-out Time' }, { header: 'Total Working Hours' }, { header: 'Overtime Hours' }, { header: 'Attendance Status' }];
   records.forEach((record, i) => {
     const status = isAttendanceIncomplete(record) ? `${record.status} (INCOMPLETE)` : record.status;
-    const overtimeMinutes = record.isOvertime ? (record.overtimeMinutes || Math.max(0, record.totalWorkingMinutes - 780)) : 0;
+    const overtime = calculateAttendanceOvertime(record);
+    const overtimeMinutes = overtime.overtimeMinutes;
     sheet.addRow([i + 1, record.workerId?.name, record.workerId?.mobile, record.workerId?.designation, record.attendanceDate, record.checkIn?.time, record.checkOut?.time, formatMinutes(record.totalWorkingMinutes), overtimeMinutes ? formatMinutes(overtimeMinutes) : '00:00', status]);
   });
   sheet.getRow(1).font = { bold: true }; sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2563EB' } }; sheet.autoFilter = { from: 'A1', to: 'J1' }; sheet.views = [{ state: 'frozen', ySplit: 1 }]; sheet.columns.forEach((col) => { col.width = 20; });
