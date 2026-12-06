@@ -350,7 +350,7 @@ async function exportExcel(req, res) {
     search: req.query.search,
   });
   const workbook = new ExcelJS.Workbook(); const sheet = workbook.addWorksheet('DAILY ATTENDANCE');
-  sheet.columns = [{ header: 'Sr. No.' }, { header: 'Employee Name' }, { header: 'Mobile' }, { header: 'Designation' }, { header: 'Date' }, { header: 'Check-in Time' }, { header: 'Check-out Time' }, { header: 'Total Working Hours' }, { header: 'Overtime Hours' }, { header: 'Attendance Status' }];
+  sheet.columns = [{ header: 'Sr. No.' }, { header: 'Employee Name' }, { header: 'Mobile' }, { header: 'Designation' }, { header: 'Date' }, { header: 'Check-in Time' }, { header: 'Check-out Date/Time' }, { header: 'Total Working Hours' }, { header: 'Overtime Hours' }, { header: 'Attendance Status' }];
   records.forEach((record, i) => {
     const status = isAttendanceIncomplete(record) ? `${record.status} (INCOMPLETE)` : record.status;
     const overtime = calculateAttendanceOvertime(record);

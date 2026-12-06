@@ -43,6 +43,21 @@ test('sums completed same-day and overnight work sessions', () => {
   assert.equal(calculateWorkingMinutes(attendance), 1500);
 });
 
+test('calculates an overnight shift from its check-in to its check-out', () => {
+  const attendance = {
+    sessions: [{
+      checkIn: { time: new Date('2026-12-05T18:00:00Z') },
+      checkOut: { time: new Date('2026-12-06T08:00:00Z') },
+    }],
+  };
+
+  assert.equal(calculateWorkingMinutes(attendance), 14 * 60);
+  assert.deepEqual(calculateAttendanceOvertime(attendance), {
+    isOvertime: true,
+    overtimeMinutes: 2 * 60,
+  });
+});
+
 test('marks check-ins at or before the threshold as present', () => {
   assert.equal(getCheckInStatus(new Date('2026-11-25T03:45:00Z'), '09:15', 'Asia/Kolkata'), 'PRESENT');
 });
