@@ -14,7 +14,7 @@ router.get('/admin', authorize('ADMIN'), async (_req, res) => {
   const now = new Date();
   const today = startOfDay(now);
   const [employees, todayRecords, approvedLeaves, pendingLeaves, settings] = await Promise.all([
-    User.find({ role: 'EMPLOYEE', isActive: true, deletedAt: null }).select('_id name mobile').lean(),
+    User.find({ role: 'EMPLOYEE', isActive: { $ne: false }, deletedAt: null }).select('_id name mobile').lean(),
     Attendance.find({ attendanceDate: today }).populate('workerId', 'name mobile'),
     LeaveRequest.find({
       status: 'Approved',

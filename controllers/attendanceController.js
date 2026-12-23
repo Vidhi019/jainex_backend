@@ -61,7 +61,7 @@ async function appendCurrentAbsentEmployees(records, { now = new Date(), startDa
   if (!cutoff.cutoffReached) return records;
 
   const [employees, todayRecords, approvedLeaves] = await Promise.all([
-    User.find({ role: 'EMPLOYEE', isActive: true, deletedAt: null }).select('_id name mobile designation').lean(),
+    User.find({ role: 'EMPLOYEE', isActive: { $ne: false }, deletedAt: null }).select('_id name mobile designation').lean(),
     Attendance.find({ attendanceDate: today }).select('workerId').lean(),
     LeaveRequest.find({
       status: 'Approved',
@@ -251,6 +251,7 @@ async function checkOut(req, res) {
       checkOut: { $exists: false },
     });
     if (!attendance?.checkIn?.time) return res.status(400).json({ message: 'Check-in is required before check-out' });
+    await geofenceCheck(req.body);
 
     const selfieUrl = await uploadDataUri(req.body.selfie);
     const now = new Date();
